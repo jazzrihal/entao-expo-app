@@ -6,4 +6,7 @@ You capture a photo, with an optional caption and location, and set it to Friend
 
 You search for people and become friends, up to 150. You can report a post or profile, and block someone. With permission, a notification opens the related post, profile, or friends list.
 
-iOS requirements: [docs/SRS.md](docs/SRS.md).
+## Docs
+
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): setup, testing and CI for developers
+- [AGENTS.md](AGENTS.md): guide for AI coding agents
