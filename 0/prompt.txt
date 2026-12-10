@@ -1,0 +1,176 @@
+<task-notification>
+<task-id>a1d0733fadb261ded</task-id>
+<tool-use-id>toolu_0118RqVBPRYs2mdNP9DiaUB7</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-jasnielrihal-Documents-Git-entao-expo-app/0de5184f-6c95-41c3-9c05-1d6c071c0f94/tasks/a1d0733fadb261ded.output</output-file>
+<status>completed</status>
+<summary>Agent "Explore capture/post flow" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>I traced the whole new-post flow. The short answers: there is no separate capture result object, and the preview does not let you edit date or location. You can only clear the location.
+
+## 1. Camera screen
+The camera screen and the preview are the same route, `src/app/(app)/(tabs)/home/new-post.tsx` (597 lines). It renders the camera while `imageUri` is null and `PostComposeForm` once it is set (line 343 branches to the camera, line 496 to the form).
+
+- Route registration is in `src/app/(app)/(tabs)/home/_layout.tsx:28`. It is opened from the "New post" button in `home/index.tsx:316` via `router.push("/(app)/(tabs)/home/new-post")`.
+- Camera permission:
+  - `useCameraPermissions` is used at line 41.
+  - A one-shot auto-request runs at lines 75-84.
+  - The denied state renders `&lt;Empty testID="new-post-camera-permission-required"&gt;` at 354-373.
+- The `CameraView` is at 380-389 with `facing`, `zoom` and `animateShutter={false}`. `CameraViewfinder` (`src/components/camera-viewfinder.tsx`) overlays it.
+- Pinch to zoom uses RNGH `Gesture.Pinch` (lines 106-141). Zoom is 0..1 and shown as `1 + zoom*9` ("x" label, `formatZoomLabel` at line 29).
+- Bottom controls are the `styles.controls` View (400-474, height 160). The row holds three things:
+  - GPS toggle: `testID="camera-gps-toggle"`, an `@expo/ui` Button with a `location.fill` or `location.slash` icon. It flips `gpsEnabled`.
+  - Shutter: `testID="camera-shutter-button"`, a TouchableOpacity that calls `handleShutter`.
+  - Flip camera: `testID="camera-flip-button"`, which toggles `facing` and resets zoom. The shutter and flip button are disabled while `capturing`.
+- Shutter flow (`handleShutter`, lines 227-253):
+  1. Sets `capturing`, opens the curtain and calls `playShutterBlip()`.
+  2. Calls `cameraRef.current.takePictureAsync({ quality: 0.85 })`.
+  3. Calls `setCapturedAt(new Date())` and `setCurtainUri(photo.uri)`.
+  4. `CameraCaptureCurtain` (`src/components/camera-capture-curtain.tsx`, props `{ uri: string | null; onComplete: () =&gt; void }`, `DEVELOP_MS = 1000`) animates blades. When it finishes, `handleCurtainComplete` (216) does `setImageUri(curtainUri)`.
+- On failure, `failCapture` (209) sets the error "Failed to capture photo. Please try again."
+- `patches/expo-camera+56.0.8.patch` adds an optional `focusAsync(x, y)` to `CameraView` (iOS).
+- The Cancel button is a `Stack.Toolbar` button at lines 477-485.
+
+### Capture result shape
+There is no single object. `takePictureAsync` returns an `expo-camera` photo, and only `photo.uri` is used. The values the preview and save paths depend on are separate `useState` fields:
+
+| State | Type | Line |
+|---|---|---|
+| `imageUri` | `string \| null` | 43 |
+| `capturedAt` | `Date \| null` | 44 |
+| `latitude`, `longitude` | `number \| undefined` | 45-46 |
+| `locationLine` | `string \| null` | 47 |
+| `locationParts` | `PostLocationParts` | 48 |
+| `resolvingLocation` | `boolean` | 49 |
+| `caption` | `string` | 50 |
+| `privacyScope` | `PostPrivacyScope`, default `"friends_only"` | 51 |
+
+`PostLocationParts` is `{ address?, city?, region?, country? }`, all `string | null` (`src/lib/post-display.ts:3`).
+
+## 2. Preview step (`PostComposeForm`)
+`src/components/post-compose-form.tsx` (261 lines) takes these props (lines 33-51): `testIDPrefix` (default `"new-post"`), `captionInputKey`, `initialCaption`, `imageUri`, `capturedAt: string | Date | null`, `resolvingLocation`, `locationLine`, `latitude`, `longitude`, `onRemoveLocation`, `caption`, `onCaptionChange`, `privacyScope`, `onPrivacyScopeChange`, `error`, `footer`. `edit-post.tsx` reuses it.
+
+- The image is a `ZoomableImage` at a third of the window height, with testID `new-post-preview` (line 131).
+- Date and time is a read-only `Text` with testID `new-post-captured-at` (line 144), formatted by `formatCapturedAt` as `toLocaleString()`. **It is not editable.**
+- Location:
+  - It shows a read-only line (`new-post-location`) and a read-only coordinate row (`formatCoordinates`).
+  - The only action is a trash button "Remove location" (lines 171-182, shown by `showRemoveLocation`). It calls `handleDeleteLocation` in `new-post.tsx:336`, which clears latitude, longitude, line and parts.
+  - **Location is not editable**, only removable. There is no map picker in the new-post flow.
+  - The map picker (`home/map-picker-modal.tsx`, `src/lib/location-picker-store.ts` with `locationPicker$.initial/confirmed`) is only used by the home feed filter at `home/index.tsx:74` and `:184`.
+- Other fields are a caption TextInput (`new-post-caption`, max 500) and a privacy `Picker` (`new-post-privacy-picker`: friends_only, public, private).
+- Toolbar (`new-post.tsx:514-541`): Cancel on the left, "Save for Later" and "Post" (done variant) on the right.
+
+## 3. Location, address and date
+- Date: `capturedAt = new Date()` at shutter time (`new-post.tsx:248`). It is stored as `capturedAt.toISOString()`. It is not read from EXIF.
+- Location effect, `new-post.tsx:143-198`. It runs after capture (`imageUri` set) and only when `gpsEnabled`:
+  1. `Location.requestForegroundPermissionsAsync()`.
+  2. `Location.getCurrentPositionAsync({ accuracy: Balanced })`.
+  3. `setLatitude` and `setLongitude`.
+  4. `resolvePostLocationParts(coords)` followed by `buildLocationLine(parts)`.
+  - It uses a `cancelled` flag, and failures are silently swallowed.
+- Reverse geocoding is in `src/lib/location-label.ts`, which calls `Location.reverseGeocodeAsync` (expo-location):
+  - `resolvePostLocationParts(coordinates): Promise&lt;PostLocationParts&gt;` (line 7). It maps `address = street ?? name`, plus `city`, `region` and `country`.
+  - `formatLocationButtonLabel(parts)` and `resolveLocationLabel(coordinates)`.
+- `buildLocationLine` (`post-display.ts:18`) joins address, city, region and country with ", ".
+- `modules/location-search` (`src/index.ts`, `LocationSearch.types.ts`, Swift `LocationSearchModule.swift`):
+  - It exposes `getCompletions(query, region?)` and `resolveCompletion(suggestion, region?)`.
+  - It returns `SearchSuggestion {title, subtitle}` and `ResolvedLocation {latitude, longitude, name}`.
+  - It is a MapKit autocomplete for the map picker, not used by new-post. The web stub is `LocationSearchModule.web.ts`.
+- `modules/capture-haptics` (`src/index.ts`, with `playShutterBlip`, `playDevelopRamp(durationMs)` and `stopDevelopRamp`; Swift `CaptureHapticsModule.swift`; web stub `CaptureHapticsModule.web.ts`):
+  - It is a CoreHaptics wrapper that no-ops if the native module is missing.
+  - `playShutterBlip` is called at `new-post.tsx:236`.
+  - The `playDevelopRamp` functions are presumably used by the curtain.
+
+## 4. Persistence and upload
+Submit paths in `new-post.tsx`:
+- **Post** (`handleSubmit`, line 277):
+  1. `useCreatePostMutation` (`src/queries/posts.ts:454`) calls `uploadPostImage(localImageUri, userId)` (`src/lib/posts.ts:126`), then `createPost({...input, storagePath})` (`posts.ts:178`).
+  2. `createPost` inserts into the Supabase `posts` table. Location is stored as a PostGIS point via `toPostgisPoint(lng, lat)` (`src/lib/postgis.ts`) plus the address, city, region and country columns.
+  3. On success it invalidates the feed, profile-feed and friends-posts queries, then calls `router.back()`.
+  4. On error it falls back to `saveLocalPost` and `queuePostForUpload(localPost.id)`, then `void runSync()` and `router.back()`.
+- **Save for Later** (`handleSaveForLater`, line 255): calls `saveLocalPost` only, with status "local" (not queued). The user later taps Post from the profile local-post detail to queue it.
+
+`src/lib/post-manager.ts` (234 lines):
+- `saveLocalPost(input: SaveLocalPostInput): Promise&lt;{localPost, error: null} | {localPost: null, error: string}&gt;`. The input is `{userId, localImageUri, capturedAt: string, caption?, privacyScope: string, latitude?, longitude?, displayName?, address?, city?, region?}`.
+  - It copies the image to `documentDirectory/local-posts/&lt;uuid&gt;.jpg`, inserts the row and notifies listeners.
+  - `country` is not part of `SaveLocalPostInput`, so it is dropped when saving locally. `local_posts` has no country column either.
+- `queuePostForUpload(localPostId, db?)` inserts an outbox entry with `idempotency_key = localPostId` and sets the status to "queued".
+- Also exported: `getLocalPosts(userId)`, `markSynced(localPostId, remotePostId, storagePath)`, `updateLocalPostContent(id, {caption, privacyScope, clearLocation})`, `deleteLocalPost(id)` and `addPostChangeListener(fn)`.
+
+`src/lib/post-db.ts`:
+- SQLite database `entao-posts.db` with a `local_posts` table and an `upload_outbox` table. A later migration adds `display_name`, `address`, `city` and `region` (lines 84-97).
+- Statuses are `local | queued | uploading | synced | failed`.
+- Types are `LocalPost` and `UploadOutboxEntry`. Helpers include `insertLocalPost`, `insertOutboxEntry`, `getDueOutboxEntries` and `updateLocalPostStatus`.
+
+`src/lib/sync-manager.ts` (235 lines), `runSync()`:
+- A mutex stops concurrent runs. It processes due outbox entries and calls `createSignedUploadUrl` on the `post-images` bucket, with path `${user_id}/${post.id}.jpg`.
+- The upload tries native `startUpload` first and waits for the native `onComplete` or `onError` event via `waitForNativeUploadCompletion`. This avoids racing the `ensure_post_image_exists` trigger. If native fails, `jsUploadFallback` does an XHR plus `supabase.storage.upload`.
+- It then calls `createPost` and `markSynced`.
+- Retries use exponential backoff from 30s, capped at 20 minutes. After `MAX_ATTEMPTS = 6` the post becomes `failed`.
+- It also exports `addSyncListener`, `isSyncRunning` and `resetSyncState`.
+
+`modules/background-upload`:
+- `src/index.ts` exposes `startUpload(fileUri, uploadUrl, uploadToken, contentType)` plus progress, complete and error listeners.
+- It is NSURLSession-based on iOS only (`BackgroundUploadModule.swift`). Android has no native module, so it throws and falls back to JS.
+
+`src/tasks/post-sync-task.ts`: `POST_SYNC_TASK = "entao-post-sync"` is defined with `TaskManager.defineTask`, which calls `runSync`. `registerPostSyncTask()` registers it with a 15-minute interval through `expo-background-task`.
+
+`src/context/post-manager.tsx` (68 lines):
+- `PostManagerProvider` is mounted in `src/app/(app)/_layout.tsx`.
+- It calls `getDb()` and `registerPostSyncTask()` on mount, and runs a sync when AppState becomes active.
+- It calls `useNetworkSync()`, and renders `NetworkActivityIndicator`.
+- The context value is `{ triggerSync: () =&gt; void }`, read through `usePostManager()`.
+
+Hooks:
+- `src/hooks/useLocalPosts.ts`: `useLocalPosts(userId): { localPosts: LocalPost[]; refresh }`. It refetches on mount, on sync events, on post-change events and when the app becomes active.
+- `src/hooks/useNetworkSync.ts`: a NetInfo listener that calls `runSync` when connected.
+- Related files: `src/lib/local-post-adapter.ts`, `src/components/local-post-sync-badge.tsx` and `src/hooks/use-pending-post-return.ts`.
+
+## 5. Photo picker, media library and permissions
+- `expo-image-picker` (`~56.0.17`) is installed in `package.json:24` and listed as a plugin in `app.json:52`.
+- There is no `ImagePicker` or `MediaLibrary` usage anywhere in `src/`, so posts can only come from the live camera.
+- `expo-media-library` is not installed and not used.
+
+`app.json` permissions:
+- `expo-camera` plugin: `cameraPermission` "Allow Então to access your camera to capture photos for posts." Microphone, audio recording and barcode scanning are disabled.
+- `expo-location` plugin: `locationWhenInUsePermission` "Allow Então to attach your location to posts."
+- Android permissions: `RECORD_AUDIO`, `CAMERA`, `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`. `RECORD_AUDIO` is declared even though the camera plugin disables audio.
+- iOS `UIBackgroundModes` are `processing` and `fetch`.
+- Other plugins: `expo-sqlite`, `expo-background-task`, `expo-maps` (`requestLocationPermission: true`) and `./plugins/withEntaoAndroidDisplayName.js`.
+- `typedRoutes` and `reactCompiler` are enabled.
+- The `expo-image-picker` plugin is bare (no photos permission string).
+
+## 6. Tests
+- Jest runs with `jest-expo`. `package.json` has:
+  - `test:ci` for `tests/**/*.test.ts`.
+  - `test:integration:ci` for `*.test.tsx`.
+  - `test:e2e` for `maestro test .maestro/ --exclude-tags android`.
+- `jest.setup.ts` sets `IS_REACT_ACT_ENVIRONMENT`. It globally mocks `expo-sqlite`, `expo-file-system/legacy`, NetInfo and `modules/background-upload/src`.
+- There are no tests for the camera screen, `PostComposeForm`, `location-label` or the capture-haptics and location-search modules. The only component test is `tests/components/terms-gate.test.tsx`, plus `tests/components/auth`.
+- Existing flow tests mock lower layers with `jest.mock` and use deterministic UUIDs:
+  - `tests/lib/post-manager.test.ts` mocks `expo-crypto` and `@/lib/post-db`, with `INPUT = {userId, localImageUri, capturedAt, caption, privacyScope}`.
+  - `tests/lib/post-db.test.ts`.
+  - `tests/lib/sync-manager.test.ts` covers native upload, JS fallback (including in-flight native failure), backoff, max attempts, the mutex, orphan outbox cleanup and the `isSyncRunning` toggling.
+  - `tests/tasks/post-sync-task.test.ts` captures the `defineTask` callback and asserts Success or Failed.
+  - `tests/hooks/useLocalPosts.test.ts` and `useNetworkSync.test.ts`.
+  - Other post tests: `post-image-source.test.ts`, `post-sharing.test.ts` and `parse-post-badges.test.ts`.
+
+## 7. Maestro (`.maestro/`)
+`config.yaml` includes the `posts/*` flows, and `flowsOrder` ends with `create-post`, `view-post-detail`, `report-post`, `block-user-post`, `open-post-deep-link` and `save-post-locally`. The offline flow is deliberately not in `flowsOrder`.
+
+- `posts/create-post.yaml`:
+  - Signs in, taps "Home", then "New post".
+  - Accepts the system permission dialogs ("Allow", "OK").
+  - Waits for `camera-shutter-button`, taps it, and waits for `new-post-preview`.
+  - Asserts `new-post-captured-at`, swipes up to scroll the SwiftUI list, taps `new-post-caption` and types the caption.
+  - Taps "Post" and asserts `home-feed-grid`.
+- `posts/save-post-locally.yaml`: the same capture steps, then "Save for later". It checks `local-post-thumbnail` in the profile grid and opens the local detail (`profile-post-detail-local-badge`). It then taps "Post" and waits for the thumbnail to disappear.
+- `posts/offline-post-fallback.yaml` (tagged `android`): `setAirplaneMode` enabled, capture, then "Post". It expects the local thumbnail, then disables airplane mode and checks that `network-activity-indicator` appears and clears, and the local thumbnail goes away.
+- The other post flows are `edit-post`, `view-post-detail`, `open-post-deep-link`, `report-post` and `block-user-post`.
+- No flow touches the GPS toggle, flip, zoom, location removal, or the privacy picker.
+
+Gaps to be aware of if you change this flow:
+- There are no unit tests for new-post or `PostComposeForm`.
+- `country` is lost on the local-save path.
+- `expo-image-picker` is configured but unused, and `expo-media-library` is absent.</result>
+<usage><subagent_tokens>61869</subagent_tokens><tool_uses>10</tool_uses><duration_ms>57112</duration_ms></usage>
+</task-notification>
