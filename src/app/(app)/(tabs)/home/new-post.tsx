@@ -14,10 +14,12 @@ import { CameraCaptureCurtain } from "@/components/camera-capture-curtain";
 import { CameraViewfinder } from "@/components/camera-viewfinder";
 import { Empty } from "@/components/empty";
 import { PostComposeForm } from "@/components/post-compose-form";
+import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { Stack, useRouter, useTheme } from "expo-router";
 import { useAuth } from "@/context/auth";
 import { resolvePostLocationParts } from "@/lib/location-label";
+import { parsePickedAssetMetadata } from "@/lib/photo-metadata";
 import { buildLocationLine, type PostLocationParts } from "@/lib/post-display";
 import { DEFAULT_POST_PRIVACY_SCOPE, type PostPrivacyScope } from "@/lib/posts";
 import { resolveDisplayName } from "@/lib/profile-display";
@@ -59,6 +61,7 @@ export default function NewPostScreen() {
   const [zoom, setZoom] = useState(0);
   const [facing, setFacing] = useState<CameraType>("back");
   const [gpsEnabled, setGpsEnabled] = useState(true);
+  const [source, setSource] = useState<"camera" | "library">("camera");
   const [showZoomIndicator, setShowZoomIndicator] = useState(false);
 
   const zoomRef = useRef(zoom);
@@ -141,7 +144,7 @@ export default function NewPostScreen() {
   /* eslint-enable react-hooks/refs */
 
   useEffect(() => {
-    if (!imageUri || !gpsEnabled) {
+    if (!imageUri || !gpsEnabled || source !== "camera") {
       return;
     }
 
@@ -195,7 +198,51 @@ export default function NewPostScreen() {
     return () => {
       cancelled = true;
     };
-  }, [imageUri, gpsEnabled]);
+  }, [imageUri, gpsEnabled, source]);
+
+  async function handlePickFromLibrary() {
+    if (capturing) {
+      return;
+    }
+
+    setError(null);
+
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        exif: true,
+        allowsEditing: false,
+        quality: 1,
+      });
+      const asset = result.canceled ? undefined : result.assets[0];
+      if (!asset?.uri) {
+        return;
+      }
+
+      const metadata = parsePickedAssetMetadata(asset.exif);
+      setSource("library");
+      setCapturedAt(metadata.capturedAt ?? new Date());
+      setLatitude(metadata.latitude);
+      setLongitude(metadata.longitude);
+      setLocationLine(null);
+      setLocationParts({});
+      setImageUri(asset.uri);
+
+      if (metadata.latitude !== undefined && metadata.longitude !== undefined) {
+        setResolvingLocation(true);
+        const parts = await resolvePostLocationParts({
+          latitude: metadata.latitude,
+          longitude: metadata.longitude,
+        });
+        setLocationLine(buildLocationLine(parts) || null);
+        setLocationParts(parts);
+      }
+    } catch {
+      setError("Failed to load photo. Please try again.");
+    } finally {
+      setResolvingLocation(false);
+    }
+  }
 
   function handleFlipCamera() {
     if (capturing) {
@@ -434,6 +481,22 @@ export default function NewPostScreen() {
                   />
                 </Button>
               </Host>
+              <Host matchContents>
+                <Button
+                  testID="camera-library-button"
+                  variant="text"
+                  disabled={capturing}
+                  onPress={() => {
+                    void handlePickFromLibrary();
+                  }}
+                >
+                  <Icon
+                    name="photo.on.rectangle"
+                    size={22}
+                    accessibilityLabel="Choose from library"
+                  />
+                </Button>
+              </Host>
               <TouchableOpacity
                 testID="camera-shutter-button"
                 accessibilityLabel="Take photo"
@@ -505,6 +568,7 @@ export default function NewPostScreen() {
         latitude={latitude}
         longitude={longitude}
         onRemoveLocation={handleDeleteLocation}
+        immutableMetadata={source === "library"}
         caption={caption}
         onCaptionChange={setCaption}
         privacyScope={privacyScope}

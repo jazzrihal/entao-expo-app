@@ -42,6 +42,8 @@ type PostComposeFormProps = {
   latitude?: number | null;
   longitude?: number | null;
   onRemoveLocation: () => void;
+  /** Hides location removal when date/location come from photo metadata. */
+  immutableMetadata?: boolean;
   caption: string;
   onCaptionChange: (value: string) => void;
   privacyScope: PostPrivacyScope;
@@ -80,6 +82,7 @@ export function PostComposeForm({
   latitude,
   longitude,
   onRemoveLocation,
+  immutableMetadata = false,
   caption,
   onCaptionChange,
   privacyScope,
@@ -95,7 +98,9 @@ export function PostComposeForm({
   const previewHeight = Math.round(height / 3);
   const coordinates = coordinatesOf(latitude, longitude);
   const showRemoveLocation =
-    !resolvingLocation && (Boolean(locationLine) || coordinates != null);
+    !immutableMetadata &&
+    !resolvingLocation &&
+    (Boolean(locationLine) || coordinates != null);
 
   const scrollToCaption = useCallback(() => {
     scrollRef.current?.scrollToEnd({ animated: true });
