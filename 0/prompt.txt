@@ -1,0 +1,1 @@
+I want you to remove all skills apart from supaabse-types. I also want you to remove any workflow instructions from agent instructions so that only project conventions are defined, not how agents should work.
