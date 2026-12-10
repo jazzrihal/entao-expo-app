@@ -23,7 +23,7 @@ Seed data (`entao-supabase-backend/supabase/seeds/01_users.sql`) gives: Alice↔
 
 Both new friend flows restore seed state at the end so they can be re-run against a non-reset local DB, matching the existing cleanup style in `friends/pin-badge.yaml` and `moments/save-recall-delete.yaml`.
 
-**Prior art / known pitfalls:** `git log` shows near-identical flows (`friends/swipe-unfriend.yaml`, `posts/delete-own-post.yaml`) existed before and were deliberately removed (commit `8d84b26`, "drop flaky coverage") because they weren't proven green locally. [README.md](../../README.md) documents why, and both fixes are folded into this plan:
+**Prior art / known pitfalls:** `git log` shows near-identical flows (`friends/swipe-unfriend.yaml`, `posts/delete-own-post.yaml`) existed before and were deliberately removed (commit `8d84b26`, "drop flaky coverage") because they weren't proven green locally. [docs/DEVELOPMENT.md](../DEVELOPMENT.md#manual-e2e-checks) documents why, and both fixes are folded into this plan:
 
 - **Delete post**: the old flow did `tapOn: "Delete"` twice — once for the toolbar trash icon (`accessibilityLabel="Delete"`) and once for the native Alert's "Delete" button — and Maestro's a11y tree can match the toolbar button again for the second tap, leaving "Delete post?" stuck open. Fix: target the Alert button with a relative selector, e.g. `tapOn: { text: "Delete", below: "This cannot be undone." }`.
 - **Remove friend**: the old flow swiped Bob (seed-load-bearing, see above) and was "never green in the interrupted local campaign" for unspecified reasons beyond the seed mutation. Using Charlie sidesteps the seed-mutation problem; the local verification pass (see Verification below) will catch any remaining swipe/timing issues before this is considered done.
@@ -51,11 +51,11 @@ Each new flow also needs its own `env` block (`E2E_EMAIL`/`E2E_PASSWORD` default
 
 ## Verification (local, on a Mac — not the cloud VM)
 
-The PR and CI E2E run are handled separately by the developer; execution of this plan should instead verify locally with the Maestro CLI and a booted iOS Simulator, per `README.md`'s documented local flow:
+The PR and CI E2E run are handled separately by the developer; execution of this plan should instead verify locally with the Maestro CLI and a booted iOS Simulator, per the local flow in `docs/DEVELOPMENT.md`:
 
 1. Ensure prerequisites: local Supabase running (`supabase start` in `../entao-supabase-backend`) with a fresh `supabase db reset` (seed data must match what the flows assume), and `EXPO_PUBLIC_SUPABASE_ENV=local` wired via `.env` (already present per `.env.example`).
 2. Build the Release E2E app once: `npm run build:e2e:ios` (installs into the booted Simulator; must be a Release build, not a dev client, since Maestro needs the embedded JS bundle).
 3. Run each new flow individually first for fast iteration, e.g. `maestro test .maestro/friends/add-friend.yaml`, before running the full suite: `npm run test:e2e` (`maestro test .maestro/ --exclude-tags android`).
-4. Because these flows mutate local seed data (friendships, posts) and the local DB is *not* auto-reset between runs (unlike CI), re-run `supabase db reset` (backend repo) between iterations if a flow fails partway and leaves state inconsistent (e.g. Diana/Charlie friendship not restored).
+4. Because these flows mutate local seed data (friendships, posts) and the local DB is _not_ auto-reset between runs (unlike CI), re-run `supabase db reset` (backend repo) between iterations if a flow fails partway and leaves state inconsistent (e.g. Diana/Charlie friendship not restored).
 5. Iterate on flow YAML until `add-friend`, `remove-friend`, and `delete-post` are all green locally, then run the full ordered suite once end-to-end to confirm no regressions to existing flows.
 6. Leave the branch uncommitted/unpushed for the developer to review, PR, and confirm on CI themselves — do not push or open a PR as part of this work.
