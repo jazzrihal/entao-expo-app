@@ -1,6 +1,6 @@
 # Developing Então
 
-This guide is for people working on the app on a Mac. AI agents should read [AGENTS.md](../AGENTS.md), which covers conventions and the definition of done.
+This guide is for people working on the app on a Mac. Project conventions (codebase map, coding rules, Maestro rules) are in [AGENTS.md](../AGENTS.md).
 
 ## Prerequisites
 
