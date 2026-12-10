@@ -1,0 +1,1 @@
+why does this repo still reference gh/jazzrihal/fotuu-expo-app when it should be gh/jazzrihal/entao-expo-app. what is going on?
