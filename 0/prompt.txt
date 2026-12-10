@@ -1,0 +1,1 @@
+Scan this repo and plan to make it ready for agentic workflows with Claude. Ensure agent and human docs are up to date, concise, and read suitably depending on the intended audience.
