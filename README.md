@@ -8,6 +8,5 @@ You search for people and become friends, up to 150. You can report a post or pr
 
 ## Docs
 
-- [docs/SRS.md](docs/SRS.md): what the iOS app does
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): setup, testing and CI for developers
 - [AGENTS.md](AGENTS.md): guide for AI coding agents

@@ -74,8 +74,6 @@ These flows aren't automated yet because their Maestro versions were flaky. Chec
 | **Delete own post**   | Profile → open your post → Delete → confirm → back on the grid without it | The alert's "Delete" shares its accessibility label with the toolbar trash button, so a second `tapOn: "Delete"` can hit the toolbar again. Fix with a relative tap (`below: "This cannot be undone."`) or a unique testID. |
 | **Swipe to unfriend** | Friends list → swipe a friend → Remove → the row disappears               | Changes seed data. Use a friend no other flow depends on (Charlie, not Bob) and restore the friendship at the end.                                                                                                          |
 
-[docs/plans/e2e-coverage-gaps.md](plans/e2e-coverage-gaps.md) is the plan to automate these.
-
 ### Known brittle spots in automated flows
 
 - **Sign-in and password autofill.** On a fresh simulator, the password can land in the email field. Dismiss the keyboard by tapping the "Welcome back" title, not with `hideKeyboard`. `clearKeychain: true` prevents the Save Password sheet.
