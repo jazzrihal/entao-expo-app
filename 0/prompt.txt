@@ -1,0 +1,1 @@
+Remove e2e-coverage-gaps.md. Remove the SRS.md. Identify any other files that are not necessary to the project and inform me of them. These are incomplete, ineffective files.
